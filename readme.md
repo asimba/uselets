@@ -1112,7 +1112,7 @@ del /q tmp\tmp.h264 tmp\mp4-0.log tmp\mp4-0.log.mbtree tmp\out.mp4
 
 #### Скрипт для рекурсивного объединения исходных файлов проекта в единый текстовый документ с метаинформацией (путями, языками, размерами, хешами SHA-256), предназначенный для анализа большими языковыми моделями.  
 _Требования (зависимости):_ [Python 3.x.x](https://www.python.org/downloads/)  
-_Скрипт:_ [combine_src_to_llm.py](https://github.com/asimba/uselets/raw/refs/heads/main/tools/src2llm/combine_src_to_llm.py)  
+_Скрипт:_ [combine_src_to_llm.py](https://github.com/asimba/uselets/blob/main/tools/src2llm/combine_src_to_llm.py)  
 _Пример:_ ```combine_src_to_llm.py --project-name project ./folder combined_src.txt```  
 
 #### Скачивание комплектов документации завершённых проектов из личного кабинета СПб ГАУ \"Центр государственной экспертизы\".  
