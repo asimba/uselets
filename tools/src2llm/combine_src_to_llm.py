@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Рекурсивно объединяет исходные файлы в один текстовый файл,
-добавляя метаинформацию, удобную для анализа LLM.
+Скрипт для рекурсивного объединения исходников проекта в один файл
+с метаинформацией, удобной для анализа LLM.
 """
 
 import os
@@ -17,7 +17,15 @@ DEFAULT_EXTS = {
     ".java", ".kt", ".kts", ".go", ".rs", ".rb",
     ".php", ".swift", ".m", ".mm", ".scala",
     ".sh", ".bash", ".ps1", ".sql", ".html", ".css", ".scss",
-    ".svg",  # +++ SVG — текстовый XML-формат
+    ".svg",
+    ".bat", ".cmd",
+    ".md",
+}
+
+# Файлы, включаемые по точному имени (без учёта регистра)
+DEFAULT_FILENAMES = {
+    "go.mod",
+    "go.sum",
 }
 
 EXCLUDE_DIRS = {
@@ -37,7 +45,16 @@ LANG_BY_EXT = {
     ".mm": "Objective-C++", ".scala": "Scala", ".sh": "Shell",
     ".bash": "Bash", ".ps1": "PowerShell", ".sql": "SQL",
     ".html": "HTML", ".css": "CSS", ".scss": "SCSS",
-    ".svg": "SVG",  # +++
+    ".svg": "SVG",
+    ".bat": "Batch",
+    ".cmd": "Batch",
+    ".md": "Markdown",
+}
+
+# Язык по точному имени файла
+LANG_BY_FILENAME = {
+    "go.mod": "Go Module",
+    "go.sum": "Go Checksum",
 }
 
 # Маркеры, которые могут «сломать» структуру для LLM
@@ -55,11 +72,14 @@ def sha256_of(path: str) -> str:
     return h.hexdigest()
 
 
-def collect_files(root: str, exts: set[str]):
-    for dirpath, dirnames, filenames in os.walk(root):
+def collect_files(root: str, exts: set[str], filenames: set[str]):
+    for dirpath, dirnames, filenames_ in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDE_DIRS)
-        for name in sorted(filenames):
-            if os.path.splitext(name)[1].lower() in exts:
+        for name in sorted(filenames_):
+            low = name.lower()
+            if low in filenames:
+                yield os.path.join(dirpath, name)
+            elif os.path.splitext(name)[1].lower() in exts:
                 yield os.path.join(dirpath, name)
 
 
@@ -98,6 +118,9 @@ def main():
     ap.add_argument("out", help="Выходной файл")
     ap.add_argument("--ext", nargs="*", default=None,
                     help="Расширения (например: .cs .js). По умолчанию — большой набор.")
+    ap.add_argument("--filename", nargs="*", default=None,
+                    help="Точные имена файлов для включения (например: go.mod go.sum). "
+                         "По умолчанию — go.mod, go.sum.")
     ap.add_argument("--line-numbers", action="store_true",
                     help="Добавлять номера строк к каждому файлу")
     ap.add_argument("--no-hash", action="store_true",
@@ -112,17 +135,25 @@ def main():
 
     exts = {e if e.startswith(".") else "." + e
             for e in (args.ext if args.ext else DEFAULT_EXTS)}
+    filenames = {n.lower() for n in (args.filename if args.filename else DEFAULT_FILENAMES)}
 
-    files = sorted(collect_files(root, exts))
+    files = sorted(collect_files(root, exts, filenames))
     if not files:
-        sys.exit("Не найдено ни одного файла с указанными расширениями.")
+        sys.exit("Не найдено ни одного файла с указанными расширениями/именами.")
 
     project_name = args.project_name or os.path.basename(root.rstrip(os.sep)) or "project"
 
     # Собираем статистику
     total_bytes = sum(os.path.getsize(f) for f in files)
     ext_counter = Counter(os.path.splitext(f)[1].lower() for f in files)
-    languages = Counter(LANG_BY_EXT.get(e, "Unknown") for e in ext_counter.elements())
+
+    languages = Counter()
+    for f in files:
+        fname = os.path.basename(f).lower()
+        if fname in LANG_BY_FILENAME:
+            languages[LANG_BY_FILENAME[fname]] += 1
+        else:
+            languages[LANG_BY_EXT.get(os.path.splitext(f)[1].lower(), "Unknown")] += 1
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -189,7 +220,12 @@ def main():
             if args.line_numbers:
                 content = add_line_numbers(content)
 
-            lang = LANG_BY_EXT.get(os.path.splitext(f)[1].lower(), "Unknown")
+            fname = os.path.basename(f).lower()
+            if fname in LANG_BY_FILENAME:
+                lang = LANG_BY_FILENAME[fname]
+            else:
+                lang = LANG_BY_EXT.get(os.path.splitext(f)[1].lower(), "Unknown")
+
             modified = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             digest = "" if args.no_hash else sha256_of(f)
 
