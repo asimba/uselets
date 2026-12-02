@@ -17,9 +17,7 @@ DEFAULT_EXTS = {
     ".java", ".kt", ".kts", ".go", ".rs", ".rb",
     ".php", ".swift", ".m", ".mm", ".scala",
     ".sh", ".bash", ".ps1", ".sql", ".html", ".css", ".scss",
-    ".svg",
-    ".bat", ".cmd",
-    ".md",
+    ".svg", ".bat", ".cmd", ".md",
 }
 
 # Файлы, включаемые по точному имени (без учёта регистра)
