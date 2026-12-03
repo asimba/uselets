@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""
-Скрипт для рекурсивного объединения исходников проекта в один файл
-с метаинформацией, удобной для анализа LLM.
-"""
-
 import os
 import sys
 import hashlib
 import argparse
+import json
 from datetime import datetime
 from collections import Counter
 
@@ -18,9 +14,9 @@ DEFAULT_EXTS = {
     ".php", ".swift", ".m", ".mm", ".scala",
     ".sh", ".bash", ".ps1", ".sql", ".html", ".css", ".scss",
     ".svg", ".bat", ".cmd", ".md",
+    ".json", ".jsonc", ".json5", ".geojson", ".ndjson",
 }
 
-# Файлы, включаемые по точному имени (без учёта регистра)
 DEFAULT_FILENAMES = {
     "go.mod",
     "go.sum",
@@ -47,19 +43,27 @@ LANG_BY_EXT = {
     ".bat": "Batch",
     ".cmd": "Batch",
     ".md": "Markdown",
+    ".json": "JSON",
+    ".jsonc": "JSON with Comments",
+    ".json5": "JSON5",
+    ".geojson": "GeoJSON",
+    ".ndjson": "NDJSON",
 }
 
-# Язык по точному имени файла
 LANG_BY_FILENAME = {
     "go.mod": "Go Module",
     "go.sum": "Go Checksum",
 }
 
-# Маркеры, которые могут «сломать» структуру для LLM
 ESCAPE_MAP = {
     "</file>": "&lt;/file&gt;",
     "<file ": "&lt;file ",
 }
+
+CDATA_END = "]]>"
+CDATA_SPLIT = "]]]]><![CDATA[>"
+
+JSON_PRETTY_EXTS = {".json"}
 
 
 def sha256_of(path: str) -> str:
@@ -84,7 +88,19 @@ def collect_files(root: str, exts: set[str], filenames: set[str]):
 def escape_for_llm(text: str) -> str:
     for k, v in ESCAPE_MAP.items():
         text = text.replace(k, v)
+    text = text.replace(CDATA_END, CDATA_SPLIT)
     return text
+
+
+def maybe_pretty_json(text: str, path: str, enabled: bool) -> str:
+    if not enabled:
+        return text
+    if os.path.splitext(path)[1].lower() not in JSON_PRETTY_EXTS:
+        return text
+    try:
+        return json.dumps(json.loads(text), indent=2, ensure_ascii=False) + "\n"
+    except Exception:
+        return text
 
 
 def read_text(path: str) -> str:
@@ -123,6 +139,8 @@ def main():
                     help="Добавлять номера строк к каждому файлу")
     ap.add_argument("--no-hash", action="store_true",
                     help="Не вычислять SHA-256 (быстрее на больших проектах)")
+    ap.add_argument("--pretty-json", action="store_true",
+                    help="Переформатировать .json (indent=2) для читаемости")
     ap.add_argument("--project-name", default=None,
                     help="Имя проекта для заголовка (по умолчанию — имя папки)")
     args = ap.parse_args()
@@ -141,7 +159,6 @@ def main():
 
     project_name = args.project_name or os.path.basename(root.rstrip(os.sep)) or "project"
 
-    # Собираем статистику
     total_bytes = sum(os.path.getsize(f) for f in files)
     ext_counter = Counter(os.path.splitext(f)[1].lower() for f in files)
 
@@ -156,7 +173,6 @@ def main():
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with open(args.out, "w", encoding="utf-8", newline="\n") as out:
-        # ---------- Заголовок для LLM ----------
         out.write("<!--\n")
         out.write("================================================================\n")
         out.write("ИНСТРУКЦИЯ ДЛЯ LLM\n")
@@ -183,7 +199,6 @@ def main():
             "-->\n\n"
         )
 
-        # ---------- Метаинформация о проекте ----------
         out.write("<project_meta>\n")
         out.write(f"  <name>{project_name}</name>\n")
         out.write(f"  <root>{root}</root>\n")
@@ -201,18 +216,17 @@ def main():
         out.write("  </extensions>\n")
         out.write("</project_meta>\n\n")
 
-        # ---------- Оглавление ----------
         out.write("<toc>\n")
         for i, f in enumerate(files, 1):
             rel = os.path.relpath(f, root)
             out.write(f'  <entry index="{i}" path="{rel}"/>\n')
         out.write("</toc>\n\n")
 
-        # ---------- Файлы ----------
         for i, f in enumerate(files, 1):
             rel = os.path.relpath(f, root)
             st = os.stat(f)
             content = read_text(f)
+            content = maybe_pretty_json(content, f, args.pretty_json)
             content = escape_for_llm(content)
 
             if args.line_numbers:
